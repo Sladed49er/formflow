@@ -1,5 +1,7 @@
 import { z } from "zod/v4";
 import { router, protectedProcedure } from "../init";
+import { syncProspectToAgencyMail } from "@/lib/integrations/agencymail";
+import { syncSubmissionToBookScan } from "@/lib/integrations/bookscan";
 
 export const submissionsRouter = router({
   list: protectedProcedure
@@ -98,6 +100,43 @@ export const submissionsRouter = router({
           reviewedById: ctx.user.id,
         },
       });
+
+      // Sync converted prospect to integrations (fire-and-forget)
+      const submissionWithTemplate = await ctx.db.intakeSubmission.findUnique({
+        where: { id: input.id },
+        include: { form: { include: { template: { select: { type: true } } } } },
+      });
+
+      const templateType = submissionWithTemplate?.form?.template?.type ?? null;
+      const submissionData = (submission.data as Record<string, unknown>) ?? {};
+
+      syncProspectToAgencyMail({
+        submissionId: submission.id,
+        firstName: prospect.firstName,
+        lastName: prospect.lastName,
+        email: prospect.email,
+        phone: prospect.phone,
+        address: prospect.address,
+        city: prospect.city,
+        state: prospect.state,
+        zip: prospect.zip,
+        formName: submission.form.name,
+        templateType,
+      }).catch((err) => console.error("[Integration] AgencyMail async error:", err));
+
+      syncSubmissionToBookScan({
+        submissionId: submission.id,
+        firstName: prospect.firstName,
+        lastName: prospect.lastName,
+        email: prospect.email,
+        phone: prospect.phone,
+        address: prospect.address,
+        city: prospect.city,
+        state: prospect.state,
+        zip: prospect.zip,
+        templateType,
+        submissionData,
+      }).catch((err) => console.error("[Integration] BookScan async error:", err));
 
       return prospect;
     }),

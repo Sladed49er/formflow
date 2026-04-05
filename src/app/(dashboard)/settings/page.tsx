@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Building2, Palette, Bell, Save } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Building2, Palette, Bell, Save, Plug, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 
 export default function SettingsPage() {
   const [orgData, setOrgData] = useState({
@@ -24,6 +25,38 @@ export default function SettingsPage() {
     webhookEnabled: false,
   });
 
+  const [integrationTests, setIntegrationTests] = useState<
+    Record<string, { loading: boolean; ok?: boolean; message?: string }>
+  >({});
+
+  const testConnection = async (name: "agencymail" | "bookscan") => {
+    setIntegrationTests((prev) => ({ ...prev, [name]: { loading: true } }));
+    try {
+      const res = await fetch("/api/internal/integrations/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ integration: name }),
+      });
+      if (!res.ok) {
+        setIntegrationTests((prev) => ({
+          ...prev,
+          [name]: { loading: false, ok: false, message: `HTTP ${res.status}` },
+        }));
+        return;
+      }
+      const result = await res.json();
+      setIntegrationTests((prev) => ({
+        ...prev,
+        [name]: { loading: false, ok: result.ok, message: result.message },
+      }));
+    } catch {
+      setIntegrationTests((prev) => ({
+        ...prev,
+        [name]: { loading: false, ok: false, message: "Request failed" },
+      }));
+    }
+  };
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div>
@@ -36,6 +69,7 @@ export default function SettingsPage() {
           <TabsTrigger value="organization">Organization</TabsTrigger>
           <TabsTrigger value="branding">Branding</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>
+          <TabsTrigger value="integrations">Integrations</TabsTrigger>
         </TabsList>
 
         <TabsContent value="organization">
@@ -212,6 +246,116 @@ export default function SettingsPage() {
               </Button>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="integrations">
+          <div className="mt-4 space-y-4">
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-lg bg-amber-50 flex items-center justify-center">
+                      <Plug className="h-5 w-5 text-amber-500" />
+                    </div>
+                    <div>
+                      <CardTitle>AgencyMail</CardTitle>
+                      <CardDescription>
+                        Automatically sync new prospects as contacts for drip campaigns.
+                      </CardDescription>
+                    </div>
+                  </div>
+                  {integrationTests.agencymail?.ok !== undefined && (
+                    <Badge variant={integrationTests.agencymail.ok ? "secondary" : "destructive"} className="gap-1">
+                      {integrationTests.agencymail.ok ? (
+                        <><CheckCircle2 className="h-3 w-3" /> Connected</>
+                      ) : (
+                        <><XCircle className="h-3 w-3" /> Failed</>
+                      )}
+                    </Badge>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-gray-500">
+                  Configure via environment variables: <code className="text-xs bg-gray-100 px-1 py-0.5 rounded">AGENCYMAIL_API_URL</code> and <code className="text-xs bg-gray-100 px-1 py-0.5 rounded">AGENCYMAIL_API_KEY</code>
+                </p>
+                <div className="flex items-center gap-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => testConnection("agencymail")}
+                    disabled={integrationTests.agencymail?.loading}
+                  >
+                    {integrationTests.agencymail?.loading ? (
+                      <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Testing...</>
+                    ) : (
+                      "Test Connection"
+                    )}
+                  </Button>
+                  {integrationTests.agencymail?.message && (
+                    <span className="text-xs text-gray-500">{integrationTests.agencymail.message}</span>
+                  )}
+                </div>
+                <div className="text-xs text-gray-400 space-y-1">
+                  <p>When enabled, each new intake submission syncs the prospect to AgencyMail as a contact.</p>
+                  <p>Tags are applied automatically based on the intake form type (e.g., personal-auto, homeowners).</p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-lg bg-amber-50 flex items-center justify-center">
+                      <Plug className="h-5 w-5 text-amber-500" />
+                    </div>
+                    <div>
+                      <CardTitle>BookScan</CardTitle>
+                      <CardDescription>
+                        Feed intake data into book analysis for cross-sell insights.
+                      </CardDescription>
+                    </div>
+                  </div>
+                  {integrationTests.bookscan?.ok !== undefined && (
+                    <Badge variant={integrationTests.bookscan.ok ? "secondary" : "destructive"} className="gap-1">
+                      {integrationTests.bookscan.ok ? (
+                        <><CheckCircle2 className="h-3 w-3" /> Connected</>
+                      ) : (
+                        <><XCircle className="h-3 w-3" /> Failed</>
+                      )}
+                    </Badge>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-gray-500">
+                  Configure via environment variables: <code className="text-xs bg-gray-100 px-1 py-0.5 rounded">BOOKSCAN_API_URL</code> and <code className="text-xs bg-gray-100 px-1 py-0.5 rounded">BOOKSCAN_API_KEY</code>
+                </p>
+                <div className="flex items-center gap-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => testConnection("bookscan")}
+                    disabled={integrationTests.bookscan?.loading}
+                  >
+                    {integrationTests.bookscan?.loading ? (
+                      <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Testing...</>
+                    ) : (
+                      "Test Connection"
+                    )}
+                  </Button>
+                  {integrationTests.bookscan?.message && (
+                    <span className="text-xs text-gray-500">{integrationTests.bookscan.message}</span>
+                  )}
+                </div>
+                <div className="text-xs text-gray-400 space-y-1">
+                  <p>When enabled, submissions with policy data (carrier, premium, dates) sync to BookScan.</p>
+                  <p>BookScan then includes this data in its book-of-business analysis.</p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         </TabsContent>
       </Tabs>
     </div>

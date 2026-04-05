@@ -1,5 +1,7 @@
 import { db } from "@/lib/db";
 import { sendSubmissionNotification } from "@/lib/email";
+import { syncProspectToAgencyMail } from "@/lib/integrations/agencymail";
+import { syncSubmissionToBookScan } from "@/lib/integrations/bookscan";
 import { z } from "zod/v4";
 
 const submissionSchema = z.object({
@@ -65,6 +67,46 @@ export async function POST(request: Request) {
       submissionId: submission.id,
     });
   }
+
+  // Async integration syncs (fire-and-forget, never block the submission response)
+  const submissionData = parsed.data.data as Record<string, unknown>;
+  const firstName = (submissionData.first_name as string) ?? (submissionData.contact_name as string) ?? "";
+  const lastName = (submissionData.last_name as string) ?? "";
+
+  const formWithTemplate = await db.intakeForm.findUnique({
+    where: { id: form.id },
+    include: { template: { select: { type: true } } },
+  });
+
+  // Sync to AgencyMail
+  syncProspectToAgencyMail({
+    submissionId: submission.id,
+    firstName: firstName || submission.prospectName || "Unknown",
+    lastName,
+    email: submission.prospectEmail,
+    phone: submission.prospectPhone,
+    address: (submissionData.address as string) ?? null,
+    city: (submissionData.city as string) ?? null,
+    state: (submissionData.state as string) ?? null,
+    zip: (submissionData.zip as string) ?? null,
+    formName: form.name,
+    templateType: formWithTemplate?.template?.type ?? null,
+  }).catch((err) => console.error("[Integration] AgencyMail async error:", err));
+
+  // Sync to BookScan
+  syncSubmissionToBookScan({
+    submissionId: submission.id,
+    firstName: firstName || submission.prospectName || "Unknown",
+    lastName,
+    email: submission.prospectEmail,
+    phone: submission.prospectPhone,
+    address: (submissionData.address as string) ?? null,
+    city: (submissionData.city as string) ?? null,
+    state: (submissionData.state as string) ?? null,
+    zip: (submissionData.zip as string) ?? null,
+    templateType: formWithTemplate?.template?.type ?? null,
+    submissionData,
+  }).catch((err) => console.error("[Integration] BookScan async error:", err));
 
   return Response.json({
     success: true,
