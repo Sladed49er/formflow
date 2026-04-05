@@ -1,0 +1,275 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// Organization & Users
+// ============================================================
+
+model Organization {
+  id          String   @id @default(cuid())
+  clerkOrgId  String   @unique
+  name        String
+  agencyName  String?
+  agencyPhone String?
+  agencyEmail String?
+  website     String?
+  brandLogo   String?  // URL to uploaded logo
+  brandColor  String   @default("#f59e0b") // amber-500
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users             User[]
+  intakeTemplates   IntakeTemplate[]
+  intakeForms       IntakeForm[]
+  intakeSubmissions IntakeSubmission[]
+  prospects         Prospect[]
+  acordForms        AcordForm[]
+  apiKeys           ApiKey[]
+
+  @@map("organizations")
+}
+
+model User {
+  id          String   @id @default(cuid())
+  clerkUserId String   @unique
+  orgId       String
+  role        String   @default("member") // admin, member
+  email       String
+  name        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  org              Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdForms     IntakeForm[]      @relation("FormCreator")
+  reviewedSubs     IntakeSubmission[] @relation("SubReviewer")
+  createdAcordForms AcordForm[]      @relation("AcordCreator")
+
+  @@index([orgId])
+  @@map("users")
+}
+
+// ============================================================
+// Intake Templates & Forms
+// ============================================================
+
+enum IntakeType {
+  PERSONAL_AUTO
+  HOMEOWNERS
+  RENTERS
+  COMMERCIAL_GL
+  BOP
+  WORKERS_COMP
+  PROFESSIONAL_LIABILITY
+  COMMERCIAL_AUTO
+  UMBRELLA
+  LIFE
+  CUSTOM
+}
+
+enum TemplateStatus {
+  ACTIVE
+  DRAFT
+  ARCHIVED
+}
+
+model IntakeTemplate {
+  id              String         @id @default(cuid())
+  orgId           String?        // null for system templates
+  name            String
+  type            IntakeType
+  fields          Json           // Array of field definitions
+  welcomeMessage  String?
+  thankYouMessage String?
+  isSystem        Boolean        @default(false)
+  status          TemplateStatus @default(ACTIVE)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  org              Organization?     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  forms            IntakeForm[]
+  acordFieldMappings AcordFieldMapping[]
+
+  @@index([orgId])
+  @@index([type])
+  @@map("intake_templates")
+}
+
+enum FormStatus {
+  ACTIVE
+  PAUSED
+}
+
+model IntakeForm {
+  id             String     @id @default(cuid())
+  orgId          String
+  templateId     String
+  name           String
+  shareToken     String     @unique // URL slug for public access
+  brandOverrides Json?      // Optional per-form brand overrides
+  status         FormStatus @default(ACTIVE)
+  responseCount  Int        @default(0)
+  createdById    String
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  org         Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  template    IntakeTemplate    @relation(fields: [templateId], references: [id])
+  createdBy   User              @relation("FormCreator", fields: [createdById], references: [id])
+  submissions IntakeSubmission[]
+
+  @@index([orgId])
+  @@index([shareToken])
+  @@map("intake_forms")
+}
+
+// ============================================================
+// Submissions
+// ============================================================
+
+enum SubmissionStatus {
+  NEW
+  REVIEWED
+  CONVERTED
+}
+
+model IntakeSubmission {
+  id            String           @id @default(cuid())
+  formId        String
+  orgId         String
+  data          Json             // All form answers
+  prospectName  String?
+  prospectEmail String?
+  prospectPhone String?
+  status        SubmissionStatus @default(NEW)
+  submittedAt   DateTime         @default(now())
+  reviewedById  String?
+  notes         String?
+
+  form       IntakeForm    @relation(fields: [formId], references: [id], onDelete: Cascade)
+  org        Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  reviewedBy User?         @relation("SubReviewer", fields: [reviewedById], references: [id])
+  acordForms AcordForm[]
+  prospect   Prospect?     @relation(fields: [prospectId], references: [id])
+  prospectId String?
+
+  @@index([formId])
+  @@index([orgId])
+  @@index([status])
+  @@map("intake_submissions")
+}
+
+// ============================================================
+// Prospects
+// ============================================================
+
+model Prospect {
+  id        String   @id @default(cuid())
+  orgId     String
+  firstName String
+  lastName  String
+  email     String?
+  phone     String?
+  address   String?
+  city      String?
+  state     String?
+  zip       String?
+  source    String?  // Which form they came from
+  tags      Json?    // Array of strings
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org         Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  submissions IntakeSubmission[]
+  acordForms  AcordForm[]
+
+  @@index([orgId])
+  @@index([email])
+  @@map("prospects")
+}
+
+// ============================================================
+// ACORD Forms
+// ============================================================
+
+model AcordTemplate {
+  id               String   @id @default(cuid())
+  formNumber       String   @unique // e.g. "25", "125"
+  name             String   // e.g. "Certificate of Liability Insurance"
+  version          String?
+  fieldDefinitions Json     // All fillable fields with metadata
+  createdAt        DateTime @default(now())
+
+  acordForms       AcordForm[]
+  fieldMappings    AcordFieldMapping[]
+
+  @@map("acord_templates")
+}
+
+enum AcordFormStatus {
+  DRAFT
+  COMPLETED
+  EXPORTED
+}
+
+model AcordForm {
+  id              String          @id @default(cuid())
+  orgId           String
+  prospectId      String?
+  templateId      String
+  submissionId    String?
+  fieldValues     Json            // Filled field values
+  completionPct   Int             @default(0)
+  status          AcordFormStatus @default(DRAFT)
+  pdfUrl          String?
+  createdById     String
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  org        Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  prospect   Prospect?         @relation(fields: [prospectId], references: [id])
+  template   AcordTemplate     @relation(fields: [templateId], references: [id])
+  submission IntakeSubmission?  @relation(fields: [submissionId], references: [id])
+  createdBy  User              @relation("AcordCreator", fields: [createdById], references: [id])
+
+  @@index([orgId])
+  @@index([prospectId])
+  @@map("acord_forms")
+}
+
+model AcordFieldMapping {
+  id               String @id @default(cuid())
+  acordTemplateId  String
+  intakeTemplateId String
+  mappings         Json   // Array of {acordField, intakeField, transform?}
+
+  acordTemplate  AcordTemplate  @relation(fields: [acordTemplateId], references: [id])
+  intakeTemplate IntakeTemplate @relation(fields: [intakeTemplateId], references: [id])
+
+  @@unique([acordTemplateId, intakeTemplateId])
+  @@map("acord_field_mappings")
+}
+
+// ============================================================
+// API Keys
+// ============================================================
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  orgId      String
+  name       String
+  keyHash    String    @unique // SHA-256 hash
+  prefix     String    // First 8 chars for identification
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("api_keys")
+}
